@@ -1,25 +1,7 @@
 {
-  "updated_utc": "2026-11-03T09:12:37+00:00",
+  "updated_utc": "2026-12-03T09:10:55+00:00",
   "window_months": 6,
   "events": [
-    {
-      "ticker": "IQMM",
-      "theme": "Stablecoin-Compliant Money Market",
-      "event": "Listed",
-      "date": "2026-06-01",
-      "date_precision": "approximate",
-      "issuer": "ProShares",
-      "source": "wealthmanagement.com"
-    },
-    {
-      "ticker": "LOHA",
-      "theme": "Heavy Assets / Low Obsolescence",
-      "event": "Listed",
-      "date": "2026-06-01",
-      "date_precision": "approximate",
-      "issuer": "Roundhill",
-      "source": "wealthmanagement.com"
-    },
     {
       "ticker": "HALX",
       "theme": "Heavy Assets / Low Obsolescence",
@@ -172,6 +154,14 @@
       "source": "etfexpress.com"
     },
     {
+      "ticker": "MUSQ",
+      "theme": "Global Music Industry",
+      "event": "Delisted",
+      "date": "2026-10-23",
+      "issuer": "Exchange Traded Concepts",
+      "source": "briefglance.com"
+    },
+    {
       "ticker": "FBEQ",
       "theme": "Bitcoin-Linked US Equity Income (DRIP Index)",
       "event": "Listed",
@@ -197,6 +187,98 @@
       "date_precision": "approximate",
       "issuer": "xETFs",
       "source": "etfexpress.com"
+    },
+    {
+      "ticker": "SIX",
+      "theme": "Magnificent Six Megacap Tech (Active)",
+      "event": "Listed",
+      "date": "2026-11-04",
+      "issuer": "Global X",
+      "source": "globalxetfs.com"
+    },
+    {
+      "ticker": "DLAY",
+      "theme": "AI Supply-Chain Bottleneck Companies (Active)",
+      "event": "Listed",
+      "date": "2026-11-04",
+      "date_precision": "approximate",
+      "issuer": "Tuttle Capital",
+      "source": "etfcentral.com"
+    },
+    {
+      "ticker": "INJC",
+      "theme": "Staked Injective (INJ) / Crypto",
+      "event": "Listed",
+      "date": "2026-11-05",
+      "issuer": "Canary Capital",
+      "source": "theblock.co"
+    },
+    {
+      "ticker": "ZDAY",
+      "theme": "AI Cybersecurity / Cyber Defense",
+      "event": "Listed",
+      "date": "2026-11-17",
+      "issuer": "Bitwise",
+      "source": "theblock.co"
+    },
+    {
+      "ticker": "PIVT",
+      "theme": "Multi-Theme: AI, Resource Demand & Currency Debasement (Active)",
+      "event": "Listed",
+      "date": "2026-11-17",
+      "issuer": "VanEck",
+      "source": "vaneck.com"
+    },
+    {
+      "ticker": "TRLL",
+      "theme": "Companies Valued Over $1 Trillion (Equal-Weight)",
+      "event": "Listed",
+      "date": "2026-11-18",
+      "issuer": "Direxion",
+      "source": "direxion.com"
+    },
+    {
+      "ticker": "VEN",
+      "theme": "Venezuela Economic Development",
+      "event": "Listed",
+      "date": "2026-11-18",
+      "issuer": "Teucrium",
+      "source": "helpareporter.com"
+    },
+    {
+      "ticker": "YASX",
+      "theme": "Space Economy (Equal-Weight)",
+      "event": "Listed",
+      "date": "2026-11-18",
+      "date_precision": "approximate",
+      "issuer": "Yorkville America",
+      "source": "structuredretailproducts.com"
+    },
+    {
+      "ticker": "CCHP",
+      "theme": "China Semiconductor Supply Chain (Active)",
+      "event": "Listed",
+      "date": "2026-11-19",
+      "date_precision": "approximate",
+      "issuer": "Global X",
+      "source": "globalxetfs.com"
+    },
+    {
+      "ticker": "SHLA",
+      "theme": "Asia Defense Technology (ex-China A/B Shares)",
+      "event": "Listed",
+      "date": "2026-11-19",
+      "date_precision": "approximate",
+      "issuer": "Global X",
+      "source": "globalxetfs.com"
+    },
+    {
+      "ticker": "ISMH",
+      "theme": "International Semiconductor Leaders (ex-US)",
+      "event": "Listed",
+      "date": "2026-11-20",
+      "issuer": "xETFs",
+      "source": "etfcentral.com"
     }
   ]
 }
