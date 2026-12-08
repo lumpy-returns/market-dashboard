@@ -1,10 +1,10 @@
 {
-  "checked_utc": "2026-12-05T03:16:38.223241+00:00",
+  "checked_utc": "2026-12-08T07:23:19.328132+00:00",
   "failed": [
     {
-      "ticker": "XLY",
-      "name": "Cons Discretionary",
-      "section": "equities.sectors"
+      "ticker": "IHF",
+      "name": "Healthcare Providers",
+      "section": "equities.themes"
     }
   ]
 }
