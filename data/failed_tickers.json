@@ -1,10 +1,4 @@
 {
-  "checked_utc": "2026-12-08T07:23:19.328132+00:00",
-  "failed": [
-    {
-      "ticker": "IHF",
-      "name": "Healthcare Providers",
-      "section": "equities.themes"
-    }
-  ]
+  "checked_utc": "2026-12-09T06:20:58.983805+00:00",
+  "failed": []
 }
