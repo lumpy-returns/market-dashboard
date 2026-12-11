@@ -245,13 +245,14 @@
   .changes { border: 1px solid var(--border); background: var(--panel); margin: 0 0 14px 0; }
   .changes summary { cursor: pointer; padding: 5px 12px; font-size: 11px; color: var(--accent); text-transform: uppercase; list-style: none; }
   .changes summary::-webkit-details-marker { display: none; }
-  .changes-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; padding: 2px 12px 8px; max-height: 270px; overflow-y: auto; }
+  .changes-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; padding: 2px 12px 8px; }
+  .changes-items { display: grid; grid-template-columns: repeat(var(--k, 1), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 1), auto); grid-auto-flow: column; column-gap: 24px; }
   .changes-col h4 { margin: 2px 0 3px; font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 700; border-bottom: 1px solid var(--border); padding-bottom: 3px; position: sticky; top: 0; background: var(--panel); }
   .change-item { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 1px 0; white-space: nowrap; overflow: hidden; }
   .change-item .sig { color: var(--muted); width: 70px; flex-shrink: 0; font-size: 10px; text-transform: uppercase; }
   .change-item .dots { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; color: var(--muted); font-size: 10px; }
-  .change-item .chg-tk { width: 78px; flex-shrink: 0; overflow: hidden; }
-  .change-item .nm { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; width: 170px; flex-shrink: 0; }
+  .change-item .chg-tk { width: 66px; flex-shrink: 0; overflow: hidden; }
+  .change-item .nm { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; width: 150px; flex-shrink: 0; }
 
   /* Rotation (RRG) view */
   .rrg-svg { width: 100%; height: auto; display: block; background: var(--panel); border: 1px solid var(--border); }
@@ -333,6 +334,7 @@
     /* What Changed feed: let the name flex instead of a fixed width */
     .changes-body { padding: 2px 10px 8px; max-height: 320px; grid-template-columns: minmax(0, 1fr); }
     .changes-col { min-width: 0; }
+    .changes-items { grid-template-rows: none; grid-auto-flow: row; }
     .change-item { gap: 6px; }
     .change-item .sig { width: 76px; font-size: 9px; }
     .change-item .chg-tk { width: 62px; }
@@ -1148,6 +1150,7 @@ function buildRegimeBanner(data) {
   </div>`;
 }
 
+let CHANGES_COLS = 0;
 function buildChangesPanel(data) {
   const sc = data.signal_changes;
   if (!sc || !sc.changes) return '';
@@ -1168,13 +1171,41 @@ function buildChangesPanel(data) {
       <span class="nm">${c.name}</span>${rs}
     </div>`;
   };
-  const col = (title, list) => `<div class="changes-col"><h4>${title} (${list.length})</h4>${
-    list.length ? list.map(item).join('') : '<div class="change-item neutral">None</div>'}</div>`;
+  // 2-6 columns depending on window width (~410px per column), split between the
+  // Up and Down lists in proportion to their length; items flow down each column.
+  const N = window.matchMedia('(max-width: 760px)').matches ? 2
+    : Math.max(2, Math.min(6, Math.floor((window.innerWidth - 48) / 410)));
+  // choose the split that gives the fewest rows (shortest panel)
+  let upC = 1, bestRows = Infinity;
+  for (let k = 1; k <= N - 1; k++) {
+    const rows = Math.max(Math.ceil(ups.length / k), Math.ceil(downs.length / (N - k)));
+    if (rows < bestRows) { bestRows = rows; upC = k; }
+  }
+  const dnC = N - upC;
+  CHANGES_COLS = N;
+  const col = (title, list, k) => `<div class="changes-col"><h4>${title} (${list.length})</h4>${
+    list.length ? `<div class="changes-items" style="--k:${k};--rows:${Math.ceil(list.length / k)}">${list.map(item).join('')}</div>`
+                : '<div class="change-item neutral">None</div>'}</div>`;
   const summary = `▸ What changed · ${fmtShortDate(sc.prev_as_of)} → ${fmtShortDate(sc.as_of)} · ` +
     `<span class="up">${ups.length} up</span> / <span class="down">${downs.length} down</span>`;
   return `<details class="changes" open><summary>${summary}</summary>
-    <div class="changes-body">${col('Turned up', ups)}${col('Turned down', downs)}</div></details>`;
+    <div class="changes-body" style="${window.matchMedia('(max-width: 760px)').matches ? '' : `grid-template-columns:minmax(0,${upC}fr) minmax(0,${dnC}fr)`};${bestRows > 40 && !window.matchMedia('(max-width: 760px)').matches ? 'max-height:700px;overflow-y:auto' : ''}">${col('Turned up', ups, upC)}${col('Turned down', downs, dnC)}</div></details>`;
 }
+
+let changesResizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(changesResizeTimer);
+  changesResizeTimer = setTimeout(() => {
+    if (!DATA || !DATA.signal_changes) return;
+    const n = window.matchMedia('(max-width: 760px)').matches ? 2
+      : Math.max(2, Math.min(6, Math.floor((window.innerWidth - 48) / 410)));
+    if (n !== CHANGES_COLS) {
+      const open = document.querySelector('#changes-panel details')?.open;
+      renderTopPanels();
+      const d = document.querySelector('#changes-panel details'); if (d && open === false) d.open = false;
+    }
+  }, 150);
+});
 
 function renderTopPanels() {
   if (!DATA) return;
