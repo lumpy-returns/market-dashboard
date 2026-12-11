@@ -118,6 +118,9 @@
   .section-num::after { content: "]"; }
   .section-title { font-size: 20px; font-weight: 700; margin: 0; color: var(--accent); text-transform: uppercase; letter-spacing: 0.3px; }
   .section-sub { color: var(--muted); font-size: 11px; letter-spacing: 0; margin: 0 0 8px 0; }
+  .group-cols { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 0 28px; align-items: start; }
+  .group-col { min-width: 0; }
+  .split-tables { display: grid; grid-template-columns: repeat(var(--k, 1), minmax(0, 1fr)); gap: 0 28px; align-items: start; }
   .subtable-label { color: var(--accent); font-size: 12px; margin: 16px 0 6px 0; }
   /* Click a section title or sub-table label to hide / show it */
   #app .section-head, #app .subtable-label { cursor: pointer; user-select: none; }
@@ -671,9 +674,20 @@ function compareValues(a, b, type) {
   return a - b;
 }
 
+const COLUMN_WIDTH = { text: 260, price: 90, pct: 80, bps: 90, sparkline: 78, dot: 84, bool: 84, rs: 72, ext: 66, hi52: 104, rank: 72 };
+const colPx = col => col.width || COLUMN_WIDTH[col.type] || 90;
+const colSum = columns => columns.reduce((a, c) => a + colPx(c), 0);
+// Number columns keep their full width when tables squeeze side by side; text/dot columns give way.
+const FLEX_TYPES = ['text', 'dot', 'bool'];
+const isFlex = c => c.field === 'name' || FLEX_TYPES.includes(c.type);
+const fixedSum = columns => columns.filter(c => !isFlex(c)).reduce((a, c) => a + colPx(c), 0);
+const flexW = c => (c.field === 'name' || c.type === 'text') ? 190 : Math.max(colPx(c), 100); // squeezed-mode weights
+const flexSum = columns => columns.filter(isFlex).reduce((a, c) => a + flexW(c), 0);
+let LAYOUT_COLS = 1; // how many side-by-side table columns the grouped views use (1-3)
+
 function renderTable(tableId) {
-  const { rows, columns, linkType } = tableRegistry[tableId];
-  const state = sortState[tableId] || { field: null, direction: 'desc' };
+  const { rows, columns, linkType, group, idx } = tableRegistry[tableId];
+  const state = sortState[group ? group.ids[0] : tableId] || { field: null, direction: 'desc' };
 
   let sortedRows = rows;
   if (state.field) {
@@ -684,15 +698,24 @@ function renderTable(tableId) {
     });
   }
 
+  if (group) sortedRows = sortedRows.slice(idx * group.per, (idx + 1) * group.per);
+
   // Fixed column widths (via colgroup) so tables with the same column set
   // line up with each other regardless of how long any one table's longest
   // instrument name happens to be -- otherwise each table auto-sizes its
   // own "Instrument" column independently and the dot/data columns drift
   // out of alignment from section to section.
-  const COLUMN_WIDTH = { text: 260, price: 90, pct: 80, bps: 90, sparkline: 78, dot: 84, bool: 84, rs: 72, ext: 66, hi52: 104, rank: 72 };
   let html = `<table id="${tableId}"><colgroup>`;
   columns.forEach(col => {
-    html += `<col style="width:${col.width || COLUMN_WIDTH[col.type] || 90}px">`;
+    // With several table columns side by side, widths become proportions so the table squeezes to fit.
+    if (LAYOUT_COLS > 1 && isFlex(col)) {
+      // <col> doesn't accept calc(), so turn the flexible share into a percentage of the expected table width
+      const tableW = (window.innerWidth - 48 - 28 * (LAYOUT_COLS - 1)) / LAYOUT_COLS;
+      const flexFrac = Math.max(0.3, 1 - fixedSum(columns) / tableW);
+      html += `<col style="width:${(flexW(col) / flexSum(columns) * flexFrac * 100).toFixed(2)}%">`;
+    } else {
+      html += `<col style="width:${colPx(col)}px">`;
+    }
   });
   html += '</colgroup><thead><tr>';
   columns.forEach(col => {
@@ -776,14 +799,18 @@ function alignTickerSlots() {
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(alignTickerSlots);
 
 function handleSort(tableId, field) {
-  const current = sortState[tableId] || { field: null, direction: 'desc' };
+  const g = tableRegistry[tableId].group;        // split tables share one sort state
+  const key = g ? g.ids[0] : tableId;
+  const current = sortState[key] || { field: null, direction: 'desc' };
   if (current.field === field) {
-    sortState[tableId] = { field, direction: current.direction === 'desc' ? 'asc' : 'desc' };
+    sortState[key] = { field, direction: current.direction === 'desc' ? 'asc' : 'desc' };
   } else {
-    sortState[tableId] = { field, direction: 'desc' };
+    sortState[key] = { field, direction: 'desc' };
   }
-  const el = document.getElementById(tableId);
-  el.outerHTML = renderTable(tableId);
+  (g ? g.ids : [tableId]).forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.outerHTML = renderTable(id);
+  });
   alignTickerSlots();
 }
 
@@ -801,6 +828,77 @@ function makeTable(rows, columns, linkType, initialSort) {
   tableRegistry[tableId] = { rows, columns, linkType: linkType || 'quote' };
   if (initialSort) sortState[tableId] = initialSort;
   return `<div style="overflow-x:auto;">${renderTable(tableId)}</div>`;
+}
+
+
+// One logical table shown as k side-by-side chunks (header repeated); all chunks sort together.
+function makeSplitTable(rows, columns, linkType, k) {
+  const ids = Array.from({ length: k }, () => `tbl-${tableCounter++}`);
+  const group = { ids, per: Math.ceil(rows.length / k) };
+  ids.forEach((id, i) => { tableRegistry[id] = { rows, columns, linkType: linkType || 'quote', group, idx: i }; });
+  return `<div class="split-tables" style="--k:${k}">${ids.map(id => `<div style="overflow-x:auto;">${renderTable(id)}</div>`).join('')}</div>`;
+}
+
+// Number of table columns for the grouped views: 2-3 when the window is wide enough
+// for each table to keep ~70% of its natural width, otherwise 1.
+function computeLayoutCols() {
+  if (window.matchMedia('(max-width: 900px)').matches) return 1;
+  const cols = currentView === 'sparklines' ? sparklineColumns
+    : currentView === 'performance' ? performanceColumns(false) : trafficColumns;
+  const minW = fixedSum(cols) + flexSum(cols) * 0.65, gap = 28;
+  return Math.max(1, Math.min(3, Math.floor((window.innerWidth - 48 + gap) / (minW + gap))));
+}
+
+// Split an ordered list of weights into n contiguous groups minimising the tallest group.
+function linearPartition(weights, n) {
+  const m = weights.length;
+  n = Math.min(n, m);
+  const pre = [0]; weights.forEach(w => pre.push(pre[pre.length - 1] + w));
+  const best = Array.from({ length: n + 1 }, () => Array(m + 1).fill(Infinity));
+  const cut = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
+  best[0][0] = 0;
+  for (let g = 1; g <= n; g++) for (let i = g; i <= m; i++) for (let j = g - 1; j < i; j++) {
+    const v = Math.max(best[g - 1][j], pre[i] - pre[j]);
+    if (v < best[g][i]) { best[g][i] = v; cut[g][i] = j; }
+  }
+  const groups = []; let i = m;
+  for (let g = n; g >= 1; g--) { const j = cut[g][i]; groups.unshift([j, i]); i = j; }
+  return groups;
+}
+
+// blocks: [{ label, rows, key }] -> label + table per block, packed into LAYOUT_COLS columns.
+// Very long tables span the full width and are split into side-by-side chunks.
+function layoutBlocks(blocks, colsFn, linkType) {
+  const N = LAYOUT_COLS;
+  const one = b => `<div class="subtable-label"><span class="chev"></span> ${b.label}</div>` +
+    makeTable(b.rows, colsFn(b.key), linkType);
+  if (N === 1) return blocks.map(one).join('');
+  let html = '', run = [];
+  const flush = () => {
+    if (!run.length) return;
+    const groups = linearPartition(run.map(b => b.rows.length + 3), N);
+    html += `<div class="group-cols" style="--cols:${groups.length}">` +
+      groups.map(([a, z]) => `<div class="group-col">${run.slice(a, z).map(one).join('')}</div>`).join('') + '</div>';
+    run = [];
+  };
+  blocks.forEach(b => {
+    if (b.rows.length >= 24) {
+      flush();
+      html += `<div class="subtable-label"><span class="chev"></span> ${b.label}</div>` +
+        makeSplitTable(b.rows, colsFn(b.key), linkType, N);
+    } else run.push(b);
+  });
+  flush();
+  return html;
+}
+
+function groupedSection(groups, src, colsFn, linkType) {
+  const blocks = [];
+  groups.forEach(([key, label]) => {
+    const rows = filterRows((src || {})[key] || []);
+    if (rows.length) blocks.push({ key, label, rows });
+  });
+  return { html: layoutBlocks(blocks, colsFn, linkType), shown: blocks.length };
 }
 
 const TREND_COLOR = { up: 'green', down: 'red' };
@@ -906,29 +1004,17 @@ function buildPerformanceView(data) {
   let html = `<div class="section">
     <div class="section-head"><span class="section-num">01</span><h2 class="section-title">Macro Overview</h2></div>
     <p class="section-sub">EOD SNAPSHOT · CLICK ANY COLUMN HEADER TO SORT</p>`;
-  let macroShown = 0;
-  MACRO_GROUPS.forEach(([key, label]) => {
-    const rows = filterRows((data.macro || {})[key] || []);
-    if (rows.length === 0) return;
-    macroShown++;
-    html += `<div class="subtable-label"><span class="chev"></span> ${label}</div>`;
-    html += makeTable(rows, performanceColumns(key === 'yields'), 'quote');
-  });
-  if (macroShown === 0) html += emptyFilterMessage();
+  const macroG = groupedSection(MACRO_GROUPS, data.macro, key => performanceColumns(key === 'yields'), 'quote');
+  html += macroG.html;
+  if (macroG.shown === 0) html += emptyFilterMessage();
   html += '</div>';
 
   html += `<div class="section">
     <div class="section-head"><span class="section-num">02</span><h2 class="section-title">Equities Overview</h2></div>
     <p class="section-sub">CLICK ANY COLUMN HEADER TO SORT</p>`;
-  let equitiesShown = 0;
-  EQUITIES_GROUPS.forEach(([key, label]) => {
-    const rows = filterRows((data.equities || {})[key] || []);
-    if (rows.length === 0) return;
-    equitiesShown++;
-    html += `<div class="subtable-label"><span class="chev"></span> ${label}</div>`;
-    html += makeTable(rows, sectorAware(performanceColumns(false), key), 'holdings');
-  });
-  if (equitiesShown === 0) html += emptyFilterMessage();
+  const eqG = groupedSection(EQUITIES_GROUPS, data.equities, key => sectorAware(performanceColumns(false), key), 'holdings');
+  html += eqG.html;
+  if (eqG.shown === 0) html += emptyFilterMessage();
   html += '</div>';
 
   return html;
@@ -938,28 +1024,16 @@ function buildSparklinesView(data) {
   let html = `<div class="section">
     <div class="section-head"><span class="section-num">01</span><h2 class="section-title">Macro</h2></div>
     <p class="section-sub">CLOSING-PRICE TREND LINES · 10D / 20D / 3M / 6M / 12M · GREEN = UP OVER THE WINDOW, RED = DOWN · EACH LINE IS SCALED TO ITS OWN RANGE</p>`;
-  let macroShown = 0;
-  MACRO_GROUPS.forEach(([key, label]) => {
-    const rows = filterRows((data.macro || {})[key] || []);
-    if (rows.length === 0) return;
-    macroShown++;
-    html += `<div class="subtable-label"><span class="chev"></span> ${label}</div>`;
-    html += makeTable(rows, sparklineColumns, 'quote');
-  });
-  if (macroShown === 0) html += emptyFilterMessage();
+  const macroG = groupedSection(MACRO_GROUPS, data.macro, () => sparklineColumns, 'quote');
+  html += macroG.html;
+  if (macroG.shown === 0) html += emptyFilterMessage();
   html += '</div>';
 
   html += `<div class="section">
     <div class="section-head"><span class="section-num">02</span><h2 class="section-title">Equities</h2></div>`;
-  let equitiesShown = 0;
-  EQUITIES_GROUPS.forEach(([key, label]) => {
-    const rows = filterRows((data.equities || {})[key] || []);
-    if (rows.length === 0) return;
-    equitiesShown++;
-    html += `<div class="subtable-label"><span class="chev"></span> ${label}</div>`;
-    html += makeTable(rows, sparklineColumns, 'holdings');
-  });
-  if (equitiesShown === 0) html += emptyFilterMessage();
+  const eqG = groupedSection(EQUITIES_GROUPS, data.equities, () => sparklineColumns, 'holdings');
+  html += eqG.html;
+  if (eqG.shown === 0) html += emptyFilterMessage();
   html += '</div>';
   return html;
 }
@@ -993,29 +1067,17 @@ function buildTrafficView(data) {
   let html = buildTrendGuide() + `<div class="section">
     <div class="section-head"><span class="section-num">01</span><h2 class="section-title">Macro</h2></div>
     <p class="section-sub">GREEN: 10EMA&gt;20EMA &amp; LOW&gt;20EMA · RED: 10EMA&lt;20EMA &amp; HIGH&lt;20EMA · ELSE YELLOW · HOVER COLUMN HEADERS FOR DEFINITIONS</p>`;
-  let macroShown = 0;
-  MACRO_GROUPS.forEach(([key, label]) => {
-    const rows = filterRows((data.macro || {})[key] || []);
-    if (rows.length === 0) return;
-    macroShown++;
-    html += `<div class="subtable-label"><span class="chev"></span> ${label}</div>`;
-    html += makeTable(rows, trafficColumns, 'quote');
-  });
-  if (macroShown === 0) html += emptyFilterMessage();
+  const macroG = groupedSection(MACRO_GROUPS, data.macro, () => trafficColumns, 'quote');
+  html += macroG.html;
+  if (macroG.shown === 0) html += emptyFilterMessage();
   html += '</div>';
 
   html += `<div class="section">
     <div class="section-head"><span class="section-num">02</span><h2 class="section-title">Equities</h2></div>
     <p class="section-sub">CLICK ANY COLUMN HEADER TO SORT</p>`;
-  let equitiesShown = 0;
-  EQUITIES_GROUPS.forEach(([key, label]) => {
-    const rows = filterRows((data.equities || {})[key] || []);
-    if (rows.length === 0) return;
-    equitiesShown++;
-    html += `<div class="subtable-label"><span class="chev"></span> ${label}</div>`;
-    html += makeTable(rows, sectorAware(trafficColumns, key), 'holdings');
-  });
-  if (equitiesShown === 0) html += emptyFilterMessage();
+  const eqG = groupedSection(EQUITIES_GROUPS, data.equities, key => sectorAware(trafficColumns, key), 'holdings');
+  html += eqG.html;
+  if (eqG.shown === 0) html += emptyFilterMessage();
   html += '</div>';
 
   return html;
@@ -1465,12 +1527,21 @@ document.addEventListener('keydown', e => {
   if (el && e.target === el) { e.preventDefault(); toggleCollapse(el); }
 });
 
+let layoutResizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(layoutResizeTimer);
+  layoutResizeTimer = setTimeout(() => {
+    if (DATA && ['performance', 'traffic', 'sparklines'].includes(currentView) && computeLayoutCols() !== LAYOUT_COLS) renderApp();
+  }, 200);
+});
+
 function renderApp() {
   if (!DATA) return;
   // reset per-render state so table ids/sort don't collide across views
   Object.keys(tableRegistry).forEach(k => delete tableRegistry[k]);
   Object.keys(sortState).forEach(k => delete sortState[k]);
   tableCounter = 0;
+  LAYOUT_COLS = computeLayoutCols();
 
   const appEl = document.getElementById('app');
   if (currentView === 'performance') {
