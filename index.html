@@ -69,8 +69,6 @@
     font-variant-numeric: lining-nums tabular-nums;
     font-feature-settings: "tnum" 1, "lnum" 1;
     padding: 24px;
-    max-width: 2400px;
-    margin: 0 auto;
   }
   header {
     display: flex;
@@ -105,13 +103,13 @@
   .seg button.active { position: relative; z-index: 1; }
   .toolbar-row button.active { color: var(--accent); border-color: var(--accent); background: var(--accent-tint); }
 
-  .mini-chart-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 12px 0 28px 0; }
-  .mini-chart-card { border: 1px solid var(--border); background: var(--panel); padding: 8px 10px; }
+  .mini-chart-grid { display: grid; grid-template-columns: repeat(auto-fill, 200px); justify-content: start; gap: 16px; margin: 12px 0 28px 0; }
+  .mini-chart-card { max-width: 200px; min-width: 0; border: 1px solid var(--border); background: var(--panel); padding: 8px 10px; }
   .mini-chart-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; font-size: 12.5px; }
   .mini-chart-card-head .ticker-link { font-weight: 700; }
   .mini-chart-card-name { display: block; color: var(--muted); font-size: 9.5px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mini-chart-card-body { margin-top: 4px; }
-  .mini-chart-card-body svg { display: block; width: 100%; height: auto; }
+  .mini-chart-card-body svg { display: block; width: 100%; max-width: 180px; height: auto; }
 
   .section { margin-top: 26px; }
   .section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 3px; }
@@ -353,7 +351,9 @@
     #app td:first-child .tk-slot + .neutral { display: none; }          /* ticker only; name is on the chart/quote page */
     .holdings-row td { white-space: normal; }
     .hold-grid { grid-template-columns: 1fr; }
-    .mini-chart-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .mini-chart-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: stretch; gap: 10px; }
+    .mini-chart-card { max-width: none; }
+    .mini-chart-card-body svg { max-width: none; }
     .regime-chip { font-size: 10px; }
     #dot-tip { max-width: calc(100vw - 24px); }
     #chart-panel { display: none !important; }
@@ -372,7 +372,6 @@
     #app table:not(.guide-table) td { font-size: 14px; }
     #dot-tip { font-size: 13px; } #dot-tip h5 { font-size: 12px; } #dot-tip .tip-note { font-size: 12px; }
   }
-  @media (max-width: 420px) { .mini-chart-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
