@@ -15,7 +15,8 @@ GitHub Actions runs this automatically on a schedule (.github/workflows/refresh.
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, time as dtime, timezone
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import yfinance as yf
@@ -244,6 +245,42 @@ def offset_price(series, offset):
 
 TREND_ORDER = {"red": 0, "yellow": 1, "green": 2}
 
+# Bars to look back for each window. Stocks, ETFs, indices and futures have ~252
+# trading days a year; crypto trades every day, so its windows are in calendar days
+# (otherwise "1Y" on Bitcoin silently covers only ~8 months).
+LOOKBACK_TRADING = {"1d": 1, "1w": 5, "1m": 21, "3m": 63, "6m": 126, "1y": 252}
+LOOKBACK_CALENDAR = {"1d": 1, "1w": 7, "1m": 30, "3m": 91, "6m": 182, "1y": 365}
+
+
+def is_crypto(ticker):
+    return ticker.endswith("-USD")
+
+
+# A run that starts while US markets are still open (GitHub's scheduler can delay
+# the nightly job by many hours) would otherwise treat today's half-finished bar
+# as a completed day. Until 16:15 New York time on a weekday, today's bar is dropped
+# for everything except crypto (which never closes).
+MARKET_TZ = ZoneInfo("America/New_York")
+SESSION_DONE = dtime(16, 15)
+
+
+def unfinished_session_date(now_utc=None):
+    """Today's New York date if the US session hasn't finished yet, else None."""
+    now_et = (now_utc or datetime.now(timezone.utc)).astimezone(MARKET_TZ)
+    if now_et.weekday() < 5 and now_et.time() < SESSION_DONE:
+        return now_et.date()
+    return None
+
+
+def drop_bar_dated(frame, day):
+    """Drop rows of a daily OHLC frame/series dated `day`."""
+    if frame is None or day is None or len(frame) == 0:
+        return frame
+    idx = frame.index
+    if getattr(idx, "tz", None) is not None:
+        idx = idx.tz_localize(None)
+    return frame[idx.normalize() != pd.Timestamp(day)]
+
 
 def daily_trend_signal(closes, highs, lows):
     """Daily Traffic Light dot: green when 10 EMA > 20 EMA and today's low
@@ -353,6 +390,7 @@ def rs_raw_score(closes, offset=0):
 
 def build_instrument(ticker, name, closes, highs, lows, opens=None, is_yield=False):
     """Compute display stats + trend signal for one ticker."""
+    lb = LOOKBACK_CALENDAR if is_crypto(ticker) else LOOKBACK_TRADING
     if closes is None or closes.empty:
         return None
 
@@ -376,23 +414,24 @@ def build_instrument(ticker, name, closes, highs, lows, opens=None, is_yield=Fal
     opens_s = combined["open"] / scale if "open" in combined.columns else None
 
     last_price = float(closes.iloc[-1])
-    prev_close = offset_price(closes, 1)
-    week_ago = offset_price(closes, 5)
-    month_ago = offset_price(closes, 21)
-    three_month_ago = offset_price(closes, 63)
-    year_ago = offset_price(closes, 252)
-    six_month_ago = offset_price(closes, 126)
+    prev_close = offset_price(closes, lb["1d"])
+    week_ago = offset_price(closes, lb["1w"])
+    month_ago = offset_price(closes, lb["1m"])
+    three_month_ago = offset_price(closes, lb["3m"])
+    year_ago = offset_price(closes, lb["1y"])
+    six_month_ago = offset_price(closes, lb["6m"])
     # 52-week window only -- we download 2 years, so closes.max() over the
     # whole series was quietly a 2-year high.
-    window_52w = closes.iloc[-252:]
+    window_52w = closes.iloc[-lb["1y"]:]
     high_52w = float(window_52w.max())
     days_since_52w_high = int(len(window_52w) - 1 - int(window_52w.values.argmax()))
     sparkline_20d = [round(v, 2) for v in closes.iloc[-20:].tolist()]
-    sparkline_3m = [round(v, 2) for v in closes.iloc[-63:].tolist()]
+    sparkline_3m = [round(v, 2) for v in closes.iloc[-lb["3m"]:].tolist()]
     sparkline_10d = [round(v, 2) for v in closes.iloc[-10:].tolist()]
-    sparkline_6m = [round(v, 2) for v in closes.iloc[-126:].tolist()]
-    # 12M: every other close (ending on the latest) -- plenty for a ~90px line
-    sparkline_12m = [round(v, 2) for v in closes.iloc[-252:][::-1][::2][::-1].tolist()]
+    sparkline_6m = [round(v, 2) for v in closes.iloc[-lb["6m"]:].tolist()]
+    # 12M: every other close (every third for crypto), ending on the latest -- plenty for a ~90px line
+    step = 3 if is_crypto(ticker) else 2
+    sparkline_12m = [round(v, 2) for v in closes.iloc[-lb["1y"]:][::-1][::step][::-1].tolist()]
 
     # --- EMA-based trend signal ---
     ema10 = closes.ewm(span=10, adjust=False).mean().iloc[-1]
@@ -462,7 +501,7 @@ def build_instrument(ticker, name, closes, highs, lows, opens=None, is_yield=Fal
     if opens_s is not None:
         dec = 4 if is_yield else 2
         ema20_full = closes.ewm(span=20, adjust=False).mean()
-        hist_n = min(252, len(combined))  # ~1 trading year
+        hist_n = min(lb["1y"], len(combined))  # ~1 year of bars
         hist_dates = combined.index[-hist_n:]
         history = [
             {
@@ -526,8 +565,8 @@ def build_instrument(ticker, name, closes, highs, lows, opens=None, is_yield=Fal
         # Academic momentum (Jegadeesh-Titman): skip the most recent month,
         # which tends to mean-revert, when measuring the 6/12-month trend.
         "chg_6m_pct": pct_change(last_price, six_month_ago),
-        "mom_12_1_pct": pct_change(month_ago, year_ago) if len(closes) > 252 else None,
-        "mom_6_1_pct": pct_change(month_ago, six_month_ago) if len(closes) > 126 else None,
+        "mom_12_1_pct": pct_change(month_ago, year_ago) if len(closes) > lb["1y"] else None,
+        "mom_6_1_pct": pct_change(month_ago, six_month_ago) if len(closes) > lb["6m"] else None,
         "cond_10_gt_20": cond_10_gt_20,
         "cond_low_gt_20": cond_low_gt_20,
         "cond_low_gt_10": cond_low_gt_10,
@@ -603,6 +642,14 @@ def fetch_all(all_pairs):
                 print(f"  recovered on retry: {t}")
             except Exception as exc:
                 print(f"  retry failed: {t}: {exc}")
+
+    cut = unfinished_session_date()
+    if cut is not None:
+        print(f"US session for {cut} not finished yet -- dropping today's partial bar (non-crypto)")
+        for t, s in series.items():
+            if is_crypto(t):
+                continue
+            series[t] = {k: drop_bar_dated(v, cut) for k, v in s.items()}
 
     return series
 

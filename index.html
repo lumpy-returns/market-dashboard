@@ -532,17 +532,33 @@ function trTree(root) {
   }
 }
 let i18nBusy = false;
+let realignQueued = false;
+function queueRealign() {
+  if (realignQueued || typeof alignTickerSlots !== 'function') return;
+  realignQueued = true;
+  requestAnimationFrame(() => { realignQueued = false; alignTickerSlots(); });
+}
 const i18nObserver = new MutationObserver(muts => {
-  if (i18nBusy) return;
+  // English is the source text, so new nodes need no work. (Switching back to
+  // English restores already-translated nodes in setLang.)
+  if (i18nBusy || LANG !== 'zh') return;
   i18nBusy = true;
+  let touchedTable = false;
   try {
     muts.forEach(m => {
       if (m.type === 'childList') m.addedNodes.forEach(trTree);
       else if (m.type === 'characterData') trText(m.target);
       else if (m.type === 'attributes') trAttrs(m.target);
+      const el = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      if (!touchedTable && el && el.closest && el.closest('table')) touchedTable = true;
+      if (!touchedTable && m.type === 'childList') {
+        for (const n of m.addedNodes) if (n.nodeType === 1 && (n.tagName === 'TABLE' || n.querySelector('table'))) { touchedTable = true; break; }
+      }
     });
   } finally { i18nBusy = false; }
-  if (typeof alignTickerSlots === 'function') alignTickerSlots();
+  // Chinese names have different widths, so the ticker column is re-measured --
+  // but only when table text changed (not on every tooltip), once per frame.
+  if (touchedTable) queueRealign();
 });
 function setLang(l, initial) {
   LANG = l === 'zh' ? 'zh' : 'en';
@@ -692,8 +708,11 @@ function renderTable(tableId) {
   let sortedRows = rows;
   if (state.field) {
     const col = columns.find(c => c.field === state.field);
+    const blank = v => v === null || v === undefined || (col.type === 'dot' && !DOT_RANK[v]);
     sortedRows = [...rows].sort((a, b) => {
-      const cmp = compareValues(a[state.field], b[state.field], col.type);
+      const va = a[state.field], vb = b[state.field];
+      if (blank(va) || blank(vb)) return blank(va) - blank(vb); // missing values always sort last
+      const cmp = compareValues(va, vb, col.type);
       return state.direction === 'asc' ? cmp : -cmp;
     });
   }
@@ -1652,13 +1671,20 @@ function safeTickerFilename(ticker) {
   return ticker.replace(/[^A-Za-z0-9.\-]/g, '_');
 }
 
-async function fetchHistory(ticker) {
-  if (historyCache[ticker]) return historyCache[ticker];
-  const res = await fetch(`data/history/${safeTickerFilename(ticker)}.json?t=${Date.now()}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
-  historyCache[ticker] = data;
-  return data;
+// History files only change when the nightly refresh runs, so their URL is
+// versioned by the data's timestamp: the browser can cache them between visits
+// and picks up new ones right after a refresh. The in-flight promise is cached
+// too, so two callers asking for the same chart share one download.
+function dataVersion() {
+  return encodeURIComponent((DATA && DATA.last_updated_utc) || Date.now());
+}
+function fetchHistory(ticker) {
+  if (!historyCache[ticker]) {
+    historyCache[ticker] = fetch(`data/history/${safeTickerFilename(ticker)}.json?v=${dataVersion()}`)
+      .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
+      .catch(err => { delete historyCache[ticker]; throw err; });
+  }
+  return historyCache[ticker];
 }
 
 function selectChartBars(history, range) {
@@ -1667,8 +1693,14 @@ function selectChartBars(history, range) {
   // readable instead of cramming 252 daily candles into the same width.
   if (!history) return [];
   if (range === '1Y') return (history.weekly || []).slice(-52);
-  if (range === '3M') return (history.daily || []).slice(-63);
-  return (history.daily || []).slice(-126);
+  // Cut by calendar date, not bar count, so 24/7 crypto shows the same span as stocks.
+  const daily = history.daily || [];
+  if (!daily.length) return [];
+  const months = range === '3M' ? 3 : 6;
+  const end = new Date(daily[daily.length - 1].t + 'T00:00:00Z');
+  end.setUTCMonth(end.getUTCMonth() - months);
+  const from = end.toISOString().slice(0, 10);
+  return daily.filter(b => b.t > from);
 }
 
 function buildCandleSvg(slice, opts) {
@@ -1843,7 +1875,7 @@ async function loadThematicEtfEvents() {
   const container = document.getElementById('thematic-etf-table');
   if (!container) return;
   try {
-    const res = await fetch(`data/thematic_etf_events.json?t=${Date.now()}`);
+    const res = await fetch('data/thematic_etf_events.json', { cache: 'no-cache' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const windowMonths = data.window_months || 6;
@@ -1870,7 +1902,7 @@ async function loadTickerChanges() {
   const container = document.getElementById('ticker-changes-table');
   if (!container) return;
   try {
-    const res = await fetch(`data/delisted_instruments.json?t=${Date.now()}`);
+    const res = await fetch('data/delisted_instruments.json', { cache: 'no-cache' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const changes = [...(data.changes || [])].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -1903,7 +1935,7 @@ function loadMarketChanges() {
 // workflow); merged onto the equity rows so a click on a row can expand them.
 async function attachHoldings(data) {
   try {
-    const res = await fetch(`data/holdings.json?t=${Date.now()}`);
+    const res = await fetch('data/holdings.json', { cache: 'no-cache' });
     if (!res.ok) return;
     const h = await res.json();
     data.holdings_updated = h.updated_utc;
@@ -1919,7 +1951,7 @@ async function loadData() {
   const updatedEl = document.getElementById('last-updated');
 
   try {
-    const res = await fetch(`data/market_data.json?t=${Date.now()}`);
+    const res = await fetch('data/market_data.json', { cache: 'no-cache' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     DATA = data;

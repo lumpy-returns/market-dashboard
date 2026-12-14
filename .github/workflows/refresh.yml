@@ -2,9 +2,11 @@ name: Refresh Market Data
 
 on:
   schedule:
-    # Runs weekdays at 22:00 UTC (~6am HKT / 2pm PT), after US markets close.
-    # Edit this cron expression to change the schedule: https://crontab.guru
-    - cron: '0 22 * * 1-5'
+    # Runs weekdays at 22:17 UTC (~2:17pm PT), after US markets close. Off the top of
+    # the hour on purpose: GitHub delays :00 schedules the most (runs were starting
+    # 5-19 hours late). fetch_data.py also drops today's bar if a delayed run still
+    # lands before the close. Edit at https://crontab.guru
+    - cron: '17 22 * * 1-5'
   workflow_dispatch: {}   # lets you trigger it manually from the Actions tab
 
 permissions:
