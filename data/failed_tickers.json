@@ -1,4 +1,10 @@
 {
-  "checked_utc": "2026-12-19T01:24:57.489542+00:00",
-  "failed": []
+  "checked_utc": "2026-12-22T03:22:58.206513+00:00",
+  "failed": [
+    {
+      "ticker": "HG=F",
+      "name": "Copper",
+      "section": "macro.metals"
+    }
+  ]
 }
