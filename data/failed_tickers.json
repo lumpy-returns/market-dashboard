@@ -1,10 +1,4 @@
 {
-  "checked_utc": "2026-12-24T02:44:36.105706+00:00",
-  "failed": [
-    {
-      "ticker": "DIA",
-      "name": "Dow 30",
-      "section": "equities.major_etfs"
-    }
-  ]
+  "checked_utc": "2026-12-25T02:39:08.009023+00:00",
+  "failed": []
 }
