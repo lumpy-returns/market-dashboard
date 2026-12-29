@@ -1,10 +1,4 @@
 {
-  "checked_utc": "2026-12-26T02:25:41.730465+00:00",
-  "failed": [
-    {
-      "ticker": "EWD",
-      "name": "Sweden",
-      "section": "equities.countries_developed"
-    }
-  ]
+  "checked_utc": "2026-12-29T04:15:18.020876+00:00",
+  "failed": []
 }
